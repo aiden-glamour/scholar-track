@@ -1,0 +1,324 @@
+import React, { useEffect, useState } from 'react';
+import api from '../../api/axios';
+import { useToast } from '../../contexts/ToastContext';
+import { X, FileText, Send, ArrowLeft, Calendar, CheckCircle } from 'lucide-react';
+
+const FundUtilizationsReview = () => {
+  const toast = useToast();
+  const [reports, setReports] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [fetchLoading, setFetchLoading] = useState(true);
+  const [pdfViewerOpen, setPdfViewerOpen] = useState(false);
+  const [pdfBlob, setPdfBlob] = useState(null);
+  const [currentReport, setCurrentReport] = useState(null);
+  const [showActionModal, setShowActionModal] = useState(false);
+  const [actionType, setActionType] = useState(null); // 'send' | 'return'
+  const [comment, setComment] = useState('');
+
+  const user = JSON.parse(localStorage.getItem('user') || 'null');
+  const accountingId = user?.id;
+
+  const fetchReports = async () => {
+    try {
+      const res = await api.get('/fund-utilizations', { params: { role: 'accounting' } });
+      setReports(res.data);
+    } catch (err) {
+      console.error(err);
+      toast.error('Failed to load reports');
+    } finally {
+      setFetchLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchReports();
+    // Poll every 30 seconds for updates
+    const interval = setInterval(fetchReports, 30000);
+    return () => clearInterval(interval);
+  }, []);
+
+  const openPdfViewer = async (report) => {
+    try {
+      const res = await api.get(`/fund-utilizations/${report.id}/download`, { responseType: 'blob' });
+      const blob = res.data;
+      const blobUrl = URL.createObjectURL(blob);
+      setPdfBlob(blobUrl);
+      setCurrentReport(report);
+      setPdfViewerOpen(true);
+    } catch (err) {
+      console.error(err);
+      toast.error('Failed to load PDF');
+    }
+  };
+
+  const closePdfViewer = () => {
+    if (pdfBlob) {
+      URL.revokeObjectURL(pdfBlob);
+    }
+    setPdfViewerOpen(false);
+    setPdfBlob(null);
+    setCurrentReport(null);
+  };
+
+  const openActionModal = (type, report) => {
+    setActionType(type);
+    setCurrentReport(report);
+    setComment('');
+    setShowActionModal(true);
+  };
+
+  const closeActionModal = () => {
+    setShowActionModal(false);
+    setActionType(null);
+    setCurrentReport(null);
+    setComment('');
+  };
+
+  const submitAction = async () => {
+    if (!currentReport || !accountingId) return;
+    
+    if (!comment || comment.trim() === '') {
+      toast.warning('Comment is required');
+      return;
+    }
+    
+    setLoading(true);
+    try {
+      if (actionType === 'send') {
+        await api.post(`/fund-utilizations/${currentReport.id}/send-to-director`, {
+          accounting_id: accountingId,
+          comment: comment
+        });
+        toast.success('✓ Report sent to director successfully!');
+      } else if (actionType === 'return') {
+        await api.post(`/fund-utilizations/${currentReport.id}/return`, {
+          accounting_id: accountingId,
+          comment: comment
+        });
+        toast.success('✓ Report returned to staff with feedback');
+      }
+      await fetchReports();
+      closeActionModal();
+    } catch (err) {
+      console.error(err);
+      toast.error(err.response?.data?.message || '✗ Action failed');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const download = async (report) => {
+    try {
+      const res = await api.get(`/fund-utilizations/${report.id}/download`, { responseType: 'blob' });
+      const url = window.URL.createObjectURL(new Blob([res.data]));
+      const link = document.createElement('a');
+      link.href = url;
+      link.setAttribute('download', report.filename || 'fund-utilization.pdf');
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+      toast.success('✓ File downloaded successfully');
+    } catch (err) {
+      console.error(err);
+      toast.error('✗ Download failed');
+    }
+  };
+
+  const formatDate = (dateString) => {
+    if (!dateString) return 'N/A';
+    return new Date(dateString).toLocaleString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit'
+    });
+  };
+
+  return (
+    <div className="min-h-screen p-6" style={{ background: 'linear-gradient(to bottom right, rgb(236, 253, 245), white, rgb(240, 253, 250))' }}>
+      <div className="max-w-7xl mx-auto">
+        <div className="bg-white rounded-xl shadow-lg p-6 mb-6">
+          <div className="flex items-center justify-between mb-6">
+            <div>
+              <h2 className="text-2xl font-bold text-emerald-800">Fund Utilization Reports - Accounting Review</h2>
+              <p className="text-gray-600 text-sm mt-1">Review and process fund utilization reports from staff</p>
+            </div>
+            <div className="flex items-center gap-2 text-sm text-gray-500">
+              <CheckCircle className="w-4 h-4" />
+              <span>{reports.length} report{reports.length !== 1 ? 's' : ''} for review</span>
+            </div>
+          </div>
+
+          {fetchLoading ? (
+            <div className="text-center py-12">
+              <div className="inline-block animate-spin rounded-full h-12 w-12 border-b-2 border-emerald-600 mb-4"></div>
+              <p className="text-gray-600">Loading reports...</p>
+            </div>
+          ) : reports.length === 0 ? (
+            <div className="text-center py-12">
+              <FileText className="w-16 h-16 mx-auto mb-4 text-gray-300" />
+              <p className="text-gray-600 text-lg font-medium">No reports to review</p>
+              <p className="text-gray-500 text-sm">Reports submitted by staff will appear here</p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[640px]">
+                <thead>
+                  <tr className="border-b-2 border-emerald-100">
+                    <th className="p-2 sm:p-3 text-left font-semibold text-gray-700 text-xs sm:text-sm">Filename</th>
+                    <th className="hidden md:table-cell p-2 sm:p-3 text-left font-semibold text-gray-700 text-xs sm:text-sm">Staff</th>
+                    <th className="hidden lg:table-cell p-2 sm:p-3 text-left font-semibold text-gray-700 text-xs sm:text-sm">Submitted</th>
+                    <th className="hidden md:table-cell p-2 sm:p-3 text-left font-semibold text-gray-700 text-xs sm:text-sm">Staff Comment</th>
+                    <th className="p-2 sm:p-3 text-center font-semibold text-gray-700 text-xs sm:text-sm">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {reports.map((report) => (
+                    <tr key={report.id} className="border-b border-gray-100 hover:bg-emerald-50 transition-colors">
+                      <td className="p-2 sm:p-3">
+                        <div className="flex items-center gap-2">
+                          <FileText className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-600 shrink-0" />
+                          <span className="font-medium text-gray-900 text-xs sm:text-sm truncate max-w-[120px] sm:max-w-none">{report.filename}</span>
+                        </div>
+                      </td>
+                      <td className="hidden md:table-cell p-2 sm:p-3 text-gray-600 text-xs sm:text-sm">Staff #{report.staff_id}</td>
+                      <td className="hidden lg:table-cell p-2 sm:p-3 text-gray-600 text-xs sm:text-sm">
+                        <div className="flex items-center gap-1">
+                          <Calendar className="w-3 h-3 sm:w-4 sm:h-4" />
+                          <span className="hidden xl:inline">{formatDate(report.sent_to_accounting_at)}</span>
+                          <span className="xl:hidden">{formatDate(report.sent_to_accounting_at).split(',')[0]}</span>
+                        </div>
+                      </td>
+                      <td className="hidden md:table-cell p-2 sm:p-3">
+                        <div className="max-w-xs">
+                          {report.staff_comment ? (
+                            <p className="text-xs sm:text-sm text-gray-700 truncate" title={report.staff_comment}>
+                              {report.staff_comment}
+                            </p>
+                          ) : (
+                            <span className="text-xs sm:text-sm text-gray-400">No comment</span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="p-2 sm:p-3">
+                        <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-center gap-1">
+                          <button
+                            onClick={() => openPdfViewer(report)}
+                            className="px-2 sm:px-3 py-1 sm:py-1.5 bg-blue-50 text-blue-700 rounded hover:bg-blue-100 transition-colors text-xs font-medium whitespace-nowrap"
+                          >
+                            View
+                          </button>
+                          <button
+                            onClick={() => download(report)}
+                            className="px-2 sm:px-3 py-1 sm:py-1.5 bg-emerald-50 text-emerald-700 rounded hover:bg-emerald-100 transition-colors text-xs font-medium whitespace-nowrap"
+                          >
+                            Download
+                          </button>
+                          <button
+                            onClick={() => openActionModal('send', report)}
+                            className="px-2 sm:px-3 py-1 sm:py-1.5 bg-purple-50 text-purple-700 rounded hover:bg-purple-100 transition-colors text-xs font-medium flex items-center justify-center gap-1 whitespace-nowrap"
+                          >
+                            <Send className="w-3 h-3" />
+                            <span className="hidden sm:inline">Send to Director</span>
+                            <span className="sm:hidden">Send</span>
+                          </button>
+                          <button
+                            onClick={() => openActionModal('return', report)}
+                            className="px-2 sm:px-3 py-1 sm:py-1.5 bg-orange-50 text-orange-700 rounded hover:bg-orange-100 transition-colors text-xs font-medium flex items-center justify-center gap-1 whitespace-nowrap"
+                          >
+                            <ArrowLeft className="w-3 h-3" />
+                            Return
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* PDF Viewer Modal */}
+      {pdfViewerOpen && pdfBlob && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-2 sm:p-4">
+          <div className="bg-white rounded-lg w-full h-full sm:w-[90vw] sm:h-[95vh] flex flex-col">
+            <div className="flex justify-between items-center p-4 border-b">
+              <h3 className="text-lg font-semibold text-gray-800">{currentReport?.filename}</h3>
+              <button
+                onClick={closePdfViewer}
+                className="text-gray-500 hover:text-gray-700 transition-colors"
+              >
+                <X className="w-6 h-6" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-hidden" style={{ backgroundColor: 'rgba(0,0,0,0.02)' }}>
+              <iframe
+                src={pdfBlob}
+                className="w-full h-full"
+                title="PDF Viewer"
+                onError={() => toast.error('Failed to load PDF')}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Action Modal */}
+      {showActionModal && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-lg p-4 sm:p-6 max-w-md w-full shadow-xl mx-4">
+            <div className="flex justify-between items-center mb-4">
+              <h2 className="text-xl font-bold text-gray-800">
+                {actionType === 'send' ? 'Send to Director' : 'Return to Staff'}
+              </h2>
+              <button
+                onClick={closeActionModal}
+                className="text-gray-400 hover:text-gray-600"
+              >
+                <X className="w-6 h-6" />
+              </button>
+            </div>
+            <p className="text-gray-600 mb-4">
+              {actionType === 'send' 
+                ? 'Add a comment before forwarding this report to the director for approval.'
+                : 'Provide feedback explaining why this report is being returned to staff.'
+              }
+            </p>
+            <textarea
+              value={comment}
+              onChange={(e) => setComment(e.target.value)}
+              placeholder="Enter your comment here..."
+              rows="4"
+              className="w-full border border-gray-300 rounded-lg p-3 focus:ring-2 focus:ring-emerald-500 focus:border-transparent"
+            />
+            <div className="flex justify-end gap-3 mt-4">
+              <button
+                onClick={closeActionModal}
+                className="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={submitAction}
+                disabled={!comment.trim() || loading}
+                className={`px-4 py-2 ${
+                  actionType === 'send' 
+                    ? 'bg-purple-600 hover:bg-purple-700' 
+                    : 'bg-orange-600 hover:bg-orange-700'
+                } text-white rounded-lg disabled:opacity-50 disabled:cursor-not-allowed transition-colors`}
+              >
+                {loading ? 'Processing...' : (actionType === 'send' ? 'Send to Director' : 'Return to Staff')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default FundUtilizationsReview;

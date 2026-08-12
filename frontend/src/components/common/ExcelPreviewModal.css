@@ -1,0 +1,35 @@
+.excel-preview table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0;
+  padding: 0;
+  font-size: 0.875rem;
+}
+
+.excel-preview th {
+  background-color: #f3f4f6;
+  font-weight: 600;
+  text-align: left;
+  padding: 0.75rem;
+  border: 1px solid #e5e7eb;
+}
+
+.excel-preview td {
+  padding: 0.75rem;
+  border: 1px solid #e5e7eb;
+  vertical-align: top;
+}
+
+.excel-preview tr:nth-child(even) {
+  background-color: #f9fafb;
+}
+
+.excel-preview tr:hover {
+  background-color: #f3f4f6;
+}
+
+/* Style empty cells */
+.excel-preview td:empty::after {
+  content: "-";
+  color: #9ca3af;
+}
